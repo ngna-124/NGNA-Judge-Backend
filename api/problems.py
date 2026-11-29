@@ -16,6 +16,8 @@ def get_problems():
                 id,
                 title,
                 description,
+                input_description,
+                output_description,
                 time_limit,
                 memory_limit,
                 difficulty
@@ -41,6 +43,8 @@ def get_problem(problem_id):
                 id,
                 title,
                 description,
+                input_description,
+                output_description,
                 time_limit,
                 memory_limit,
                 difficulty
@@ -55,15 +59,14 @@ def get_problem(problem_id):
 
         problem = dict(problem)
 
-        # Зөвхөн public sample testcase
+        # Testcases татах
         testcases = conn.execute("""
             SELECT
                 id,
-                input_data AS input,
+                input,
                 expected_output
             FROM testcases
             WHERE problem_id = ?
-              AND is_sample = 1
             ORDER BY id
         """, (problem_id,)).fetchall()
 
