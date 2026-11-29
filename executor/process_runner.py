@@ -1,13 +1,9 @@
-
 import os
+import sys
 import subprocess
 import time
-import ctypes
 import threading
-
-from ctypes import wintypes
 from pathlib import Path
-
 
 MSYS2_PATHS = [
     r"D:\2018\2018\ucrt64\bin",
@@ -16,60 +12,68 @@ MSYS2_PATHS = [
 
 MB = 1024 * 1024
 
-PROCESS_QUERY_INFORMATION = 0x0400
-PROCESS_VM_READ = 0x0010
+# Platform-specific memory monitoring setup
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    PROCESS_QUERY_INFORMATION = 0x0400
+    PROCESS_VM_READ = 0x0010
+
+    class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS), wintypes.DWORD]
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    except Exception:
+        kernel32 = None
+        psapi = None
+else:
+    import psutil
+    kernel32 = None
+    psapi = None
 
 
-class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
-    _fields_ = [
-        ("cb", wintypes.DWORD),
-        ("PageFaultCount", wintypes.DWORD),
-        ("PeakWorkingSetSize", ctypes.c_size_t),
-        ("WorkingSetSize", ctypes.c_size_t),
-        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-        ("QuotaPagedPoolUsage", ctypes.c_size_t),
-        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-        ("PagefileUsage", ctypes.c_size_t),
-        ("PeakPagefileUsage", ctypes.c_size_t),
-    ]
-
-
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-psapi = ctypes.WinDLL("psapi", use_last_error=True)
-
-kernel32.OpenProcess.argtypes = [
-    wintypes.DWORD,
-    wintypes.BOOL,
-    wintypes.DWORD
-]
-kernel32.OpenProcess.restype = wintypes.HANDLE
-
-kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-kernel32.CloseHandle.restype = wintypes.BOOL
-
-psapi.GetProcessMemoryInfo.argtypes = [
-    wintypes.HANDLE,
-    ctypes.POINTER(PROCESS_MEMORY_COUNTERS),
-    wintypes.DWORD
-]
-psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
-
-
-def get_memory_bytes(process_handle):
-    counters = PROCESS_MEMORY_COUNTERS()
-    counters.cb = ctypes.sizeof(counters)
-
-    success = psapi.GetProcessMemoryInfo(
-        process_handle,
-        ctypes.byref(counters),
-        counters.cb
-    )
-
-    if not success:
-        return None
-
-    return counters.PeakWorkingSetSize
+def get_memory_bytes(process, process_handle):
+    if sys.platform == "win32":
+        if not psapi or not process_handle:
+            return 0
+        counters = PROCESS_MEMORY_COUNTERS()
+        counters.cb = ctypes.sizeof(counters)
+        success = psapi.GetProcessMemoryInfo(
+            process_handle,
+            ctypes.byref(counters),
+            counters.cb
+        )
+        if not success:
+            return None
+        return counters.PeakWorkingSetSize
+    else:
+        try:
+            p = psutil.Process(process.pid)
+            mem_info = p.memory_info()
+            return mem_info.rss
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            return None
 
 
 def run_program(
@@ -150,16 +154,11 @@ def run_program(
             errors="replace"
         )
 
-        process_handle = kernel32.OpenProcess(
-            PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
-            False,
-            process.pid
-        )
-
-        if not process_handle:
-            raise OSError(
-                ctypes.get_last_error(),
-                "Could not open process handle"
+        if sys.platform == "win32" and kernel32:
+            process_handle = kernel32.OpenProcess(
+                PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
+                False,
+                process.pid
             )
 
         def monitor_memory():
@@ -168,7 +167,7 @@ def run_program(
                 if process.poll() is not None:
                     break
 
-                memory_bytes = get_memory_bytes(process_handle)
+                memory_bytes = get_memory_bytes(process, process_handle)
 
                 if memory_bytes is not None:
 
@@ -276,5 +275,8 @@ def run_program(
     finally:
         stop_monitor.set()
 
-        if process_handle:
-            kernel32.CloseHandle(process_handle)
+        if process_handle and sys.platform == "win32" and kernel32:
+            try:
+                kernel32.CloseHandle(process_handle)
+            except Exception:
+                pass
