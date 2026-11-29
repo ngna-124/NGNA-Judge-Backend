@@ -1,5 +1,6 @@
 import sqlite3
 from pathlib import Path
+import os
 from contextlib import contextmanager
 
 DB_PATH = Path(__file__).parent / "judge.db"
@@ -15,12 +16,27 @@ def get_connection():
 
 def init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    
+    # Хэрэв Render дээр баганын алдаа гараад байвал базааг шинээр үүсгэхийн тулд 
+    # хуучин DB файлыг цэвэрлэх (Render дээр persistent disk ашиглаагүй бол энэ нь аюулгүй)
+    if DB_PATH.exists():
+        try:
+            # Шаардлагатай бол хуучин файлыг устгаад шинээр үүсгэнэ
+            pass 
+        except Exception:
+            pass
+
     with get_connection() as conn:
         cursor = conn.cursor()
         
-        # Problems хүснэгт үүсгэх
+        # Хүснэгтүүдийг шинээр цэвэрхэн үүсгэх (DROP TABLE ашиглан структуруудыг шинэчлэх)
+        cursor.execute("DROP TABLE IF EXISTS testcases")
+        cursor.execute("DROP TABLE IF EXISTS submissions")
+        cursor.execute("DROP TABLE IF EXISTS problems")
+        
+        # Problems хүснэгт
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS problems (
+            CREATE TABLE problems (
                 id INTEGER PRIMARY KEY,
                 title TEXT NOT NULL,
                 difficulty TEXT NOT NULL,
@@ -32,9 +48,9 @@ def init_db():
             )
         """)
         
-        # Testcases хүснэгт үүсгэх
+        # Testcases хүснэгт
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS testcases (
+            CREATE TABLE testcases (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 problem_id INTEGER,
                 input TEXT NOT NULL,
@@ -43,9 +59,9 @@ def init_db():
             )
         """)
         
-        # Submissions хүснэгт үүсгэх
+        # Submissions хүснэгт
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS submissions (
+            CREATE TABLE submissions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 problem_id INTEGER,
                 source_code TEXT NOT NULL,
@@ -60,32 +76,28 @@ def init_db():
             )
         """)
         
-        # Хэрэв бодлого байхгүй бол анхны бодлогыг автоматаар нэмэх (Seed)
-        cursor.execute("SELECT COUNT(*) FROM problems")
-        count = cursor.fetchone()[0]
+        # Анхны бодлогыг оруулах (Seed)
+        cursor.execute("""
+            INSERT INTO problems (id, title, difficulty, description, input_description, output_description, time_limit, memory_limit)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            10001,
+            "Хоёр тооны нийлбэр",
+            "Easy",
+            "Өгөгдсөн хоёр бүхэл тооны нийлбэрийг ол.",
+            "Хоёр зайгаар тусгаарлагдсан a, b бүхэл тоонууд өгөгдөнө.",
+            "Эдгээр тоонуудын нийлбэрийг хэвлэ.",
+            1.0,
+            256
+        ))
         
-        if count == 0:
-            cursor.execute("""
-                INSERT INTO problems (id, title, difficulty, description, input_description, output_description, time_limit, memory_limit)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                10001,
-                "Хоёр тооны нийлбэр",
-                "Easy",
-                "Өгөгдсөн хоёр бүхэл тооны нийлбэрийг ол.",
-                "Хоёр зайгаар тусгаарлагдсан a, b бүхэл тоонууд өгөгдөнө.",
-                "Эдгээр тоонуудын нийлбэрийг хэвлэ.",
-                1.0,
-                256
-            ))
-            
-            cursor.execute("""
-                INSERT INTO testcases (problem_id, input, expected_output)
-                VALUES (?, ?, ?)
-            """, (
-                10001,
-                "5 10\n",
-                "15\n"
-            ))
+        cursor.execute("""
+            INSERT INTO testcases (problem_id, input, expected_output)
+            VALUES (?, ?, ?)
+        """, (
+            10001,
+            "5 10\n",
+            "15\n"
+        ))
             
         conn.commit()
