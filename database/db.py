@@ -1,8 +1,10 @@
 import sqlite3
+import json
 from pathlib import Path
 from contextlib import contextmanager
 
 DB_PATH = Path(__file__).parent / "judge.db"
+JSON_PATH = Path(__file__).parent / "problems.json"
 
 @contextmanager
 def get_connection():
@@ -16,7 +18,6 @@ def get_connection():
 def init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     
-    # Хуучин алдаатай базаа файлыг устгаж шинээр үүсгэх
     if DB_PATH.exists():
         try:
             DB_PATH.unlink()
@@ -26,7 +27,7 @@ def init_db():
     with get_connection() as conn:
         cursor = conn.cursor()
         
-        # Problems хүснэгт
+        # Хүснэгтүүдийг үүсгэх
         cursor.execute("""
             CREATE TABLE problems (
                 id INTEGER PRIMARY KEY,
@@ -40,7 +41,6 @@ def init_db():
             )
         """)
         
-        # Testcases хүснэгт
         cursor.execute("""
             CREATE TABLE testcases (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,7 +51,6 @@ def init_db():
             )
         """)
         
-        # Submissions хүснэгт (user_id болон submitted_at багануудыг нэмсэн)
         cursor.execute("""
             CREATE TABLE submissions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -71,7 +70,6 @@ def init_db():
             )
         """)
         
-        # Submission Results хүснэгт
         cursor.execute("""
             CREATE TABLE submission_results (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -85,28 +83,34 @@ def init_db():
             )
         """)
         
-        # Анхны бодлогыг оруулах (Seed)
-        cursor.execute("""
-            INSERT INTO problems (id, title, difficulty, description, input_description, output_description, time_limit, memory_limit)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            10001,
-            "Хоёр тооны нийлбэр",
-            "Easy",
-            "Өгөгдсөн хоёр бүхэл тооны нийлбэрийг ол.",
-            "Хоёр зайгаар тусгаарлагдсан a, b бүхэл тоонууд өгөгдөнө.",
-            "Эдгээр тоонуудын нийлбэрийг хэвлэ.",
-            1000.0,
-            256
-        ))
-        
-        cursor.execute("""
-            INSERT INTO testcases (problem_id, input, expected_output)
-            VALUES (?, ?, ?)
-        """, (
-            10001,
-            "5 10\n",
-            "15\n"
-        ))
+        # JSON файлаас бодлогуудыг уншиж автоматаар оруулах (Seed)
+        if JSON_PATH.exists():
+            with open(JSON_PATH, "r", encoding="utf-8") as f:
+                problems_data = json.load(f)
+                
+                for p in problems_data:
+                    cursor.execute("""
+                        INSERT INTO problems (id, title, difficulty, description, input_description, output_description, time_limit, memory_limit)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (
+                        p["id"],
+                        p["title"],
+                        p["difficulty"],
+                        p["description"],
+                        p.get("input_description"),
+                        p.get("output_description"),
+                        p.get("time_limit", 1000.0),
+                        p.get("memory_limit", 256)
+                    ))
+                    
+                    for tc in p.get("testcases", []):
+                        cursor.execute("""
+                            INSERT INTO testcases (problem_id, input, expected_output)
+                            VALUES (?, ?, ?)
+                        """, (
+                            p["id"],
+                            tc["input"],
+                            tc["expected_output"]
+                        ))
             
         conn.commit()
