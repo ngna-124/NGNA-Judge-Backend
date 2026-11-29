@@ -1,0 +1,38 @@
+[
+  {
+    "id": 10001,
+    "title": "Хоёр тооны нийлбэр",
+    "difficulty": "Easy",
+    "description": "Өгөгдсөн хоёр бүхэл тооны нийлбэрийг ол.",
+    "input_description": "Хоёр зайгаар тусгаарлагдсан a, b бүхэл тоонууд өгөгдөнө.",
+    "output_description": "Эдгээр тоонуудын нийлбэрийг хэвлэ.",
+    "time_limit": 1000.0,
+    "memory_limit": 256,
+    "testcases": [
+      {
+        "input": "5 10\n",
+        "expected_output": "15\n"
+      },
+      {
+        "input": "100 200\n",
+        "expected_output": "300\n"
+      }
+    ]
+  },
+  {
+    "id": 10002,
+    "title": "Их тоог олох",
+    "difficulty": "Easy",
+    "description": "Өгөгдсөн хоёр тооны аль их болохыг ол.",
+    "input_description": "Хоёр зайгаар тусгаарлагдсан a, b бүхэл тоонууд өгөгдөнө.",
+    "output_description": "Их тоог нь хэвлэ.",
+    "time_limit": 1000.0,
+    "memory_limit": 256,
+    "testcases": [
+      {
+        "input": "20 35\n",
+        "expected_output": "35\n"
+      }
+    ]
+  }
+]
