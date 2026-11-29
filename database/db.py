@@ -1,6 +1,5 @@
 import sqlite3
 from pathlib import Path
-import os
 from contextlib import contextmanager
 
 DB_PATH = Path(__file__).parent / "judge.db"
@@ -17,22 +16,15 @@ def get_connection():
 def init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     
-    # Хэрэв Render дээр баганын алдаа гараад байвал базааг шинээр үүсгэхийн тулд 
-    # хуучин DB файлыг цэвэрлэх (Render дээр persistent disk ашиглаагүй бол энэ нь аюулгүй)
+    # Хуучин алдаатай базаа файлыг бүрмөсөн устгаж шинээр үүсгэх
     if DB_PATH.exists():
         try:
-            # Шаардлагатай бол хуучин файлыг устгаад шинээр үүсгэнэ
-            pass 
+            DB_PATH.unlink()
         except Exception:
             pass
 
     with get_connection() as conn:
         cursor = conn.cursor()
-        
-        # Хүснэгтүүдийг шинээр цэвэрхэн үүсгэх (DROP TABLE ашиглан структуруудыг шинэчлэх)
-        cursor.execute("DROP TABLE IF EXISTS testcases")
-        cursor.execute("DROP TABLE IF EXISTS submissions")
-        cursor.execute("DROP TABLE IF EXISTS problems")
         
         # Problems хүснэгт
         cursor.execute("""
@@ -48,7 +40,7 @@ def init_db():
             )
         """)
         
-        # Testcases хүснэгт
+        # Testcases хүснэгт (input болон input_data хоёуланг дэмжих эсвэл зөв үүсгэх)
         cursor.execute("""
             CREATE TABLE testcases (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
