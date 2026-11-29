@@ -16,7 +16,7 @@ def get_connection():
 def init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     
-    # Хуучин алдаатай базаа файлыг бүрмөсөн устгаж шинээр үүсгэх
+    # Хуучин алдаатай базаа файлыг устгаж шинээр үүсгэх
     if DB_PATH.exists():
         try:
             DB_PATH.unlink()
@@ -40,7 +40,7 @@ def init_db():
             )
         """)
         
-        # Testcases хүснэгт (input болон input_data хоёуланг дэмжих эсвэл зөв үүсгэх)
+        # Testcases хүснэгт
         cursor.execute("""
             CREATE TABLE testcases (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,10 +51,11 @@ def init_db():
             )
         """)
         
-        # Submissions хүснэгт
+        # Submissions хүснэгт (user_id болон submitted_at багануудыг нэмсэн)
         cursor.execute("""
             CREATE TABLE submissions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER DEFAULT 1,
                 problem_id INTEGER,
                 source_code TEXT NOT NULL,
                 language TEXT NOT NULL,
@@ -64,7 +65,23 @@ def init_db():
                 execution_time REAL,
                 memory_used REAL,
                 message TEXT,
-                results TEXT
+                results TEXT,
+                submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (problem_id) REFERENCES problems(id)
+            )
+        """)
+        
+        # Submission Results хүснэгт
+        cursor.execute("""
+            CREATE TABLE submission_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                submission_id INTEGER,
+                testcase_id INTEGER,
+                status TEXT,
+                execution_time REAL,
+                memory_used REAL,
+                FOREIGN KEY (submission_id) REFERENCES submissions(id),
+                FOREIGN KEY (testcase_id) REFERENCES testcases(id)
             )
         """)
         
@@ -79,7 +96,7 @@ def init_db():
             "Өгөгдсөн хоёр бүхэл тооны нийлбэрийг ол.",
             "Хоёр зайгаар тусгаарлагдсан a, b бүхэл тоонууд өгөгдөнө.",
             "Эдгээр тоонуудын нийлбэрийг хэвлэ.",
-            1.0,
+            1000.0,
             256
         ))
         
