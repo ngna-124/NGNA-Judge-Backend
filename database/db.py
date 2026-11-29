@@ -28,11 +28,12 @@ def init_db():
     with get_connection() as conn:
         cursor = conn.cursor()
         
-        # 1. Users хүснэгт (Шинээр нэмэгдэж буй хэсэг)
+        # 1. Users хүснэгт (username, email, password_hash бүгд орсон)
         cursor.execute("""
             CREATE TABLE users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT UNIQUE NOT NULL,
+                email TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL,
                 score INTEGER DEFAULT 0,
                 role TEXT DEFAULT 'user',
@@ -40,11 +41,11 @@ def init_db():
             )
         """)
 
-        # Анхны жишээ хэрэглэгч (ID = 1 байхаар)
+        # Анхны жишээ хэрэглэгч (admin)
         cursor.execute("""
-            INSERT INTO users (username, password_hash, role)
-            VALUES (?, ?, ?)
-        """, ("admin", generate_password_hash("admin123"), "admin"))
+            INSERT INTO users (username, email, password_hash, role)
+            VALUES (?, ?, ?, ?)
+        """, ("admin", "admin@gmail.com", generate_password_hash("admin123"), "admin"))
 
         # 2. Problems хүснэгт
         cursor.execute("""
@@ -57,18 +58,6 @@ def init_db():
                 output_description TEXT,
                 time_limit REAL DEFAULT 2.0,
                 memory_limit INTEGER DEFAULT 256
-            )
-        """)
-        #2.5 nemelt
-	cursor.execute("""
-            CREATE TABLE users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT UNIQUE NOT NULL,
-                email TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                score INTEGER DEFAULT 0,
-                role TEXT DEFAULT 'user',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
         
