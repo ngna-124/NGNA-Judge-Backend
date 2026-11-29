@@ -2,6 +2,7 @@ import sqlite3
 import json
 from pathlib import Path
 from contextlib import contextmanager
+from werkzeug.security import generate_password_hash
 
 DB_PATH = Path(__file__).parent / "judge.db"
 JSON_PATH = Path(__file__).parent / "problems.json"
@@ -27,7 +28,25 @@ def init_db():
     with get_connection() as conn:
         cursor = conn.cursor()
         
-        # Хүснэгтүүдийг үүсгэх
+        # 1. Users хүснэгт (Шинээр нэмэгдэж буй хэсэг)
+        cursor.execute("""
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                score INTEGER DEFAULT 0,
+                role TEXT DEFAULT 'user',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        # Анхны жишээ хэрэглэгч (ID = 1 байхаар)
+        cursor.execute("""
+            INSERT INTO users (username, password_hash, role)
+            VALUES (?, ?, ?)
+        """, ("admin", generate_password_hash("admin123"), "admin"))
+
+        # 2. Problems хүснэгт
         cursor.execute("""
             CREATE TABLE problems (
                 id INTEGER PRIMARY KEY,
@@ -41,6 +60,7 @@ def init_db():
             )
         """)
         
+        # 3. Testcases хүснэгт
         cursor.execute("""
             CREATE TABLE testcases (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,6 +71,7 @@ def init_db():
             )
         """)
         
+        # 4. Submissions хүснэгт
         cursor.execute("""
             CREATE TABLE submissions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,10 +87,12 @@ def init_db():
                 message TEXT,
                 results TEXT,
                 submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (problem_id) REFERENCES problems(id)
+                FOREIGN KEY (problem_id) REFERENCES problems(id),
+                FOREIGN KEY (user_id) REFERENCES users(id)
             )
         """)
         
+        # 5. Submission Results хүснэгт
         cursor.execute("""
             CREATE TABLE submission_results (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,7 +106,7 @@ def init_db():
             )
         """)
         
-        # JSON файлаас бодлогуудыг уншиж автоматаар оруулах (Seed)
+        # JSON файлаас бодлогуудыг унших
         if JSON_PATH.exists():
             with open(JSON_PATH, "r", encoding="utf-8") as f:
                 problems_data = json.load(f)

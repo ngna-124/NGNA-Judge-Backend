@@ -1,11 +1,10 @@
-
-from flask import Flask, jsonify
-from flask_cors import CORS
 from flask import Flask, jsonify, g
+from flask_cors import CORS
 from middleware.auth import token_required
 from api.submissions import submissions_bp
 from api.problems import problems_bp
 from api.users import users_bp
+from api.auth import auth_bp  # <-- Шинээр нэмэгдсэн
 from database.db import init_db
 
 app = Flask(__name__)
@@ -18,6 +17,7 @@ init_db()
 app.register_blueprint(problems_bp, url_prefix="/api")
 app.register_blueprint(users_bp, url_prefix="/api")
 app.register_blueprint(submissions_bp, url_prefix="/api")
+app.register_blueprint(auth_bp, url_prefix="/api")  # <-- Шинээр бүртгэсэн
 
 
 @app.route("/")
