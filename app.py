@@ -8,7 +8,7 @@ from api.auth import auth_bp  # <-- Шинээр нэмэгдсэн
 from database.db import init_db
 
 app = Flask(__name__)
-CORS(app)
+CORS(app)  # CORS дэмжлэгийг идэвхжүүлэх
 
 # Database initialization
 init_db()
