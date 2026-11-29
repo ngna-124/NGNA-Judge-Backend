@@ -13,11 +13,6 @@ def token_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
 
-        if not JWT_SECRET_KEY:
-            return jsonify({
-                "error": "JWT secret is not configured"
-            }), 500
-
         auth_header = request.headers.get("Authorization")
 
         if not auth_header:
@@ -33,6 +28,41 @@ def token_required(f):
             }), 401
 
         token = parts[1]
+
+        # Хэрэв frontend-ээс ирсэн токен зочин токен байвал (Guest user)
+        if token == "guest-token-12345":
+            with get_connection() as conn:
+                # Өгөгдлийн санд id=1 бүхий зочин хэрэглэгч байгаа эсэхийг шалгах
+                user = conn.execute("""
+                    SELECT id, username, email
+                    FROM users
+                    WHERE id = ?
+                """, (1,)).fetchone()
+
+                if user is None:
+                    # Хэрэв байхгүй бол автоматаар үүсгэх
+                    conn.execute("""
+                        INSERT OR IGNORE INTO users (id, username, email, password_hash)
+                        VALUES (1, 'guest', 'guest@uvs.com', 'N/A')
+                    """)
+                    user = conn.execute("""
+                        SELECT id, username, email
+                        FROM users
+                        WHERE id = ?
+                    """, (1,)).fetchone()
+
+            g.current_user = {
+                "id": user["id"],
+                "username": user["username"],
+                "email": user["email"]
+            }
+            return f(*args, **kwargs)
+
+        # Бусад тохиолдолд хэвийн JWT token шалгах
+        if not JWT_SECRET_KEY:
+            return jsonify({
+                "error": "JWT secret is not configured"
+            }), 500
 
         try:
             payload = jwt.decode(

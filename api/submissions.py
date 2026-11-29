@@ -1,12 +1,13 @@
-
-from flask import Blueprint, request, jsonify, g
+from flask import Blueprint, request, jsonify
 
 from database.db import get_connection
-from middleware.auth import token_required
 from engine.judge import judge_submission
 
 
 submissions_bp = Blueprint("submissions", __name__)
+
+# Зочин хэрэглэгчийн ID (Өгөгдлийн санд байгаа хэрэглэгчийн ID)
+DEFAULT_USER_ID = 1
 
 
 # -----------------------------------------
@@ -15,7 +16,6 @@ submissions_bp = Blueprint("submissions", __name__)
 # -----------------------------------------
 
 @submissions_bp.route("/submissions", methods=["POST"])
-@token_required
 def create_submission():
 
     data = request.get_json(silent=True)
@@ -83,7 +83,7 @@ def create_submission():
             )
             VALUES (?, ?, ?, ?, ?)
         """, (
-            g.current_user["id"],
+            DEFAULT_USER_ID,
             problem_id,
             source_code,
             language,
@@ -182,7 +182,7 @@ def create_submission():
             total_execution_time,
             peak_memory_used,
             submission_id,
-            g.current_user["id"]
+            DEFAULT_USER_ID
         ))
 
         for result in valid_results:
@@ -225,11 +225,10 @@ def create_submission():
 
 # -----------------------------------------
 # GET /submissions
-# Get current user's submissions
+# Get submissions
 # -----------------------------------------
 
 @submissions_bp.route("/submissions", methods=["GET"])
-@token_required
 def get_submissions():
 
     with get_connection() as conn:
@@ -247,7 +246,7 @@ def get_submissions():
             WHERE user_id = ?
             ORDER BY id DESC
             LIMIT 50
-        """, (g.current_user["id"],)).fetchall()
+        """, (DEFAULT_USER_ID,)).fetchall()
 
     submissions = []
 
@@ -275,7 +274,6 @@ def get_submissions():
 # -----------------------------------------
 
 @submissions_bp.route("/submissions/<int:submission_id>", methods=["GET"])
-@token_required
 def get_submission_detail(submission_id):
 
     with get_connection() as conn:
@@ -295,7 +293,7 @@ def get_submission_detail(submission_id):
             WHERE id = ? AND user_id = ?
         """, (
             submission_id,
-            g.current_user["id"]
+            DEFAULT_USER_ID
         )).fetchone()
 
         if submission is None:

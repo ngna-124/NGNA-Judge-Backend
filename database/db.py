@@ -161,6 +161,31 @@ def seed_problems():
 
     print("Problems inserted successfully!")
 
+def get_guest_user_id():
+
+    with get_connection() as conn:
+
+        conn.execute("""
+            INSERT OR IGNORE INTO users (
+                username,
+                email,
+                password_hash
+            )
+            VALUES (?, ?, ?)
+        """, (
+            "ngna_guest",
+            "guest@ngna.local",
+            "GUEST_ACCOUNT_NO_LOGIN"
+        ))
+
+        user = conn.execute("""
+            SELECT id
+            FROM users
+            WHERE username = ?
+        """, ("ngna_guest",)).fetchone()
+
+        return user["id"]
+
 
 if __name__ == "__main__":
     init_db()
