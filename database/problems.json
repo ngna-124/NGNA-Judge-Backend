@@ -14,8 +14,24 @@
         "expected_output": "15\n"
       },
       {
-        "input": "100 200\n",
-        "expected_output": "300\n"
+        "input": "-7 29\n",
+        "expected_output": "22\n"
+      },
+      {
+        "input": "459764 51949554\n",
+        "expected_output": "52409318\n"
+      },
+      {
+        "input": "-10000 10000\n",
+        "expected_output": "0\n"
+      },
+      {
+        "input": "1000000000 1000000000\n",
+        "expected_output": "2000000000\n"
+      },
+      {
+        "input": "584194191 1512229965\n",
+        "expected_output": "2096424156\n"
       }
     ]
   },
