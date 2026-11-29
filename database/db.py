@@ -59,6 +59,18 @@ def init_db():
                 memory_limit INTEGER DEFAULT 256
             )
         """)
+        #2.5 nemelt
+	cursor.execute("""
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                email TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                score INTEGER DEFAULT 0,
+                role TEXT DEFAULT 'user',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
         
         # 3. Testcases хүснэгт
         cursor.execute("""

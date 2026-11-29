@@ -1,81 +1,90 @@
 import sqlite3
+import secrets
+import string
 from flask import Blueprint, request, jsonify
 from werkzeug.security import generate_password_hash, check_password_hash
 from database.db import get_connection
 
 auth_bp = Blueprint("auth", __name__)
 
-# POST /api/auth/register
-# Шинэ хэрэглэгч бүртгэх
+def generate_random_password(length=8):
+    """Системээс санамсаргүй нууц үг автоматаар үүсгэх функц"""
+    alphabet = string.ascii_letters + string.digits
+    return ''.join(secrets.choice(alphabet) for i in range(length))
+
 @auth_bp.route("/auth/register", methods=["POST"])
 def register():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "JSON мэдээлэл шаардлагатай"}), 400
 
+    email = data.get("email", "").strip().lower()
     username = data.get("username", "").strip()
-    password = data.get("password", "").strip()
 
-    if not username or not password:
-        return jsonify({"error": "Хэрэглэгчийн нэр болон нууц үгийг бөглөнө үү"}), 400
+    if not email or not username:
+        return jsonify({"error": "Имэйл болон хэрэглэгчийн нэрээ оруулна уу"}), 400
 
-    if len(username) < 3 or len(password) < 4:
-        return jsonify({"error": "Нэр 3-аас, нууц үг 4-өөс дээш тэмдэгттэй байх ёстой"}), 400
+# 1. @gmail.com төгсгөлтэй эсэхийг шалгах
+    if not email.endswith("@gmail.com"):
+        return jsonify({"error": "Зөвхөн @gmail.com хаягтай имэйлээр бүртгүүлэх боломжтой"}), 400
 
-    password_hash = generate_password_hash(password)
+# 2. Системээс автоматаар нууц үг зохиох
+    raw_password = generate_random_password(8)
+    password_hash = generate_password_hash(raw_password)
 
     try:
         with get_connection() as conn:
             cursor = conn.execute("""
-                INSERT INTO users (username, password_hash)
-                VALUES (?, ?)
-            """, (username, password_hash))
+                INSERT INTO users (username, email, password_hash)
+                VALUES (?, ?, ?)
+            """, (username, email, password_hash))
             conn.commit()
             user_id = cursor.lastrowid
 
         return jsonify({
-            "message": "Амжилттай бүртгэгдлээ",
+            "message": "Амжилттай бүртгэгдлээ!",
+            "generated_password": raw_password,  # Хэрэглэгчид анх удаа харуулах нууц үг
             "user": {
                 "id": user_id,
                 "username": username,
+                "email": email,
                 "score": 0,
                 "role": "user"
             }
         }), 201
 
     except sqlite3.IntegrityError:
-        return jsonify({"error": "Энэ хэрэглэгчийн нэр бүртгэлтэй байна"}), 409
+        return jsonify({"error": "Энэ имэйл эсвэл хэрэглэгчийн нэр аль хэдийн бүртгэгдсэн байна"}), 409
 
 
-# POST /api/auth/login
-# Системд нэвтрэх
 @auth_bp.route("/auth/login", methods=["POST"])
 def login():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "JSON мэдээлэл шаардлагатай"}), 400
 
-    username = data.get("username", "").strip()
+    identifier = data.get("identifier", "").strip() # username эсвэл email байж болно
     password = data.get("password", "").strip()
 
-    if not username or not password:
-        return jsonify({"error": "Хэрэглэгчийн нэр болон нууц үгээ оруулна уу"}), 400
+    if not identifier or not password:
+        return jsonify({"error": "Нэвтрэх нэр/имэйл болон нууц үгээ оруулна уу"}), 400
 
     with get_connection() as conn:
         user = conn.execute("""
-            SELECT id, username, password_hash, score, role
+            SELECT id, username, email, password_hash, score, role
             FROM users
-            WHERE username = ?
-        """, (username,)).fetchone()
+            WHERE username = ? OR email = ?
+        """, (identifier, identifier)).fetchone()
 
     if user is None or not check_password_hash(user["password_hash"], password):
-        return jsonify({"error": "Хэрэглэгчийн нэр эсвэл нууц үг буруу байна"}), 401
+        return jsonify({"error": "Хэрэглэгчийн нэр/имэйл эсвэл нууц үг буруу байна"}), 401
 
     return jsonify({
         "message": "Амжилттай нэвтэрлээ",
         "user": {
             "id": user["id"],
             "username": user["username"],
+            "email": user["email"],
             "score": user["score"],
             "role": user["role"]
         }
