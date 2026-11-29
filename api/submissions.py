@@ -3,7 +3,6 @@ from flask import Blueprint, request, jsonify
 from database.db import get_connection
 from engine.judge import judge_submission
 
-
 submissions_bp = Blueprint("submissions", __name__)
 
 # Зочин хэрэглэгчийн ID (Өгөгдлийн санд байгаа хэрэглэгчийн ID)
@@ -62,7 +61,7 @@ def create_submission():
             return jsonify({"error": "Problem not found"}), 404
 
         testcase_rows = conn.execute("""
-            SELECT id, input_data, expected_output
+            SELECT id, input, expected_output
             FROM testcases
             WHERE problem_id = ?
             ORDER BY id ASC
@@ -95,7 +94,7 @@ def create_submission():
     # Prepare testcases
     testcases = [
         {
-            "input": row["input_data"],
+            "input": row["input"],
             "output": row["expected_output"]
         }
         for row in testcase_rows
