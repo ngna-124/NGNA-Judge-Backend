@@ -1,0 +1,29 @@
+.env
+.env.*
+!.env.example
+
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+*.log
+gcc_log.txt
+
+.pytest_cache/
+.mypy_cache/
+
+temp/
+tmp/
+build/
+dist/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Runtime files
+*.log
+*.exe
+sandbox/
