@@ -1,107 +1,83 @@
-
 import os
-import shutil
+import sys
 import subprocess
 from pathlib import Path
 
+MSYS2_PATHS = [
+    r"D:\2018\2018\ucrt64\bin",
+    r"D:\2018\2018\usr\bin"
+]
 
 def compile_cpp(source_code, work_dir):
+    """
+    Compiles C++ source code inside the given working directory.
+    Returns a dict with success status, executable path, or stderr.
+    """
+    work_dir = Path(work_dir)
+    source_file = work_dir / "solution.cpp"
+    
+    # Determine executable extension based on OS
+    exe_ext = ".exe" if sys.platform == "win32" else ""
+    executable_file = work_dir / f"solution{exe_ext}"
 
-    # 1. Source code хоосон эсэхийг шалгах
-    if not source_code or not source_code.strip():
+    # Write source code to file
+    try:
+        source_file.write_text(source_code, encoding="utf-8")
+    except Exception as e:
         return {
             "success": False,
-            "error": "Empty source code"
+            "stderr": f"Failed to write source file: {str(e)}"
         }
 
-    # 2. Ажлын хавтас үүсгэх
-    work_dir = Path(work_dir).resolve()
-    work_dir.mkdir(parents=True, exist_ok=True)
-
-    source_path = work_dir / "main.cpp"
-    executable_path = work_dir / "main.exe"
-
-    # 3. C++ кодыг файлд бичих
-    source_path.write_text(
-        source_code,
-        encoding="utf-8"
-    )
-
-    # 4. Compiler олох
-    compiler = (
-        os.getenv("CXX_COMPILER")
-        or shutil.which("g++")
-        or r"D:\2018\2018\ucrt64\bin\g++.exe"
-    )
-
-    if not Path(compiler).is_file():
-        return {
-            "success": False,
-            "error": "G++ compiler not found"
-        }
-
-    # 5. Windows PATH тохируулах
     env = os.environ.copy()
+    if sys.platform == "win32":
+        env["PATH"] = os.pathsep.join(MSYS2_PATHS) + os.pathsep + env.get("PATH", "")
 
-    msys2_paths = [
-        r"D:\2018\2018\ucrt64\bin",
-        r"D:\2018\2018\usr\bin"
-    ]
-
-    env["PATH"] = (
-        ";".join(msys2_paths)
-        + ";"
-        + env.get("PATH", "")
-    )
-
-    # 6. Compile command
-    command = [
-        compiler,
-        "-std=c++20",
-        "-O2",
-        "-Wall",
-        "-Wextra",
-        str(source_path),
+    # Compile command
+    cmd = [
+        "g++",
+        str(source_file),
         "-o",
-        str(executable_path)
+        str(executable_file),
+        "-O2",
+        "-std=c++17"
     ]
 
     try:
         result = subprocess.run(
-            command,
-            capture_output=True,
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=20,
-            cwd=str(work_dir),
-            env=env
+            encoding="utf-8",
+            errors="replace",
+            timeout=10
         )
 
-        # 7. Compile error
         if result.returncode != 0:
             return {
                 "success": False,
-                "returncode": result.returncode,
-                "stdout": result.stdout,
-                "stderr": result.stderr,
-                "command": command
+                "stderr": result.stderr
             }
 
-        # 8. Compile амжилттай
+        if not executable_file.is_file():
+            return {
+                "success": False,
+                "stderr": "Compilation completed but executable was not generated."
+            }
+
         return {
             "success": True,
-            "executable": str(executable_path),
-            "stdout": result.stdout,
-            "stderr": result.stderr
+            "executable": str(executable_file)
         }
 
     except subprocess.TimeoutExpired:
         return {
             "success": False,
-            "error": "Compiler timeout"
+            "stderr": "Compilation timed out."
         }
-
     except Exception as e:
         return {
             "success": False,
-            "error": str(e)
+            "stderr": f"Compilation error: {str(e)}"
         }
