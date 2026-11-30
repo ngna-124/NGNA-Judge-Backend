@@ -1,4 +1,3 @@
-
 import tempfile
 import time
 from pathlib import Path
@@ -54,7 +53,6 @@ def judge_submission(
         }
 
     for index, testcase in enumerate(testcases, start=1):
-
         if not isinstance(testcase, dict):
             return {
                 "status": "ERROR",
@@ -74,7 +72,6 @@ def judge_submission(
             }
 
     results = []
-
     total_execution_time = 0.0
     max_memory_used = 0.0
 
@@ -95,7 +92,6 @@ def judge_submission(
                 source_code,
                 work_dir
             )
-
         except Exception as error:
             return {
                 "status": "CE",
@@ -129,7 +125,6 @@ def judge_submission(
                     memory_limit_mb=memory_limit_mb,
                     work_dir=work_dir
                 )
-
             except Exception as error:
                 return {
                     "status": "RE",
@@ -139,27 +134,26 @@ def judge_submission(
                     "results": results
                 }
 
-            execution_time = execution.get("time", 0)
-            memory_used = execution.get("memory_used", 0)
+            execution_time = execution.get("time", 0.0)
+            memory_used = execution.get("memory_used", 0.0)
 
             total_execution_time += execution_time
             max_memory_used = max(max_memory_used, memory_used)
 
             execution_status = execution.get("status")
 
-            # 7. Store execution result
+            # 7. Store execution result template
             testcase_result = {
                 "testcase": index,
                 "status": execution_status,
-                "time": execution_time,
-                "memory_used": memory_used
+                "time": round(execution_time, 6),
+                "memory_used": round(memory_used, 3)
             }
 
             results.append(testcase_result)
 
-            # 8. Handle execution errors
+            # 8. Handle execution errors (TLE, MLE, RE)
             if execution_status in ("TLE", "MLE", "RE"):
-
                 messages = {
                     "TLE": "Time Limit Exceeded",
                     "MLE": "Memory Limit Exceeded",
@@ -172,10 +166,8 @@ def judge_submission(
                     "testcase": index,
                     "stderr": execution.get("stderr", ""),
                     "results": results,
-                    "total_execution_time": round(
-                        total_execution_time, 6
-                    ),
-                    "memory_used": max_memory_used
+                    "total_execution_time": round(total_execution_time, 6),
+                    "memory_used": round(max_memory_used, 3)
                 }
 
             if execution_status != "OK":
@@ -186,7 +178,7 @@ def judge_submission(
                     "results": results
                 }
 
-            # 9. Compare output
+            # 9. Compare output (WA check)
             check_result = check_output(
                 execution.get("stdout", ""),
                 testcase["output"]
@@ -202,21 +194,17 @@ def judge_submission(
                     "expected": check_result.get("expected"),
                     "actual": check_result.get("actual"),
                     "results": results,
-                    "total_execution_time": round(
-                        total_execution_time, 6
-                    ),
-                    "memory_used": max_memory_used
+                    "total_execution_time": round(total_execution_time, 6),
+                    "memory_used": round(max_memory_used, 3)
                 }
 
-        # 10. All testcases passed
+        # 10. All testcases passed successfully (AC)
         return {
             "status": "AC",
             "message": "Accepted",
             "total_testcases": len(testcases),
             "passed_testcases": len(testcases),
             "results": results,
-            "total_execution_time": round(
-                total_execution_time, 6
-            ),
+            "total_execution_time": round(total_execution_time, 6),
             "memory_used": round(max_memory_used, 3)
         }
