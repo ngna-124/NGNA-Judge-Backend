@@ -7,37 +7,6 @@ submissions_bp = Blueprint("submissions", __name__)
 
 DEFAULT_USER_ID = 1
 
-def load_testcases_from_files(problem_id):
-    """Фолдер дотроос .in болон .out файлуудыг уншиж testcases массив үүсгэх"""
-    testcases = []
-    test_dir = os.path.join("testcases", str(problem_id))
-    
-    if not os.path.exists(test_dir):
-        return []
-    
-    in_files = sorted([f for f in os.listdir(test_dir) if f.endswith('.in')])
-    
-    for in_file in in_files:
-        base_name = os.path.splitext(in_file)[0]
-        out_file = f"{base_name}.out"
-        
-        in_path = os.path.join(test_dir, in_file)
-        out_path = os.path.join(test_dir, out_file)
-        
-        if os.path.exists(out_path):
-            with open(in_path, 'r', encoding='utf-8') as f:
-                inp = f.read()
-            with open(out_path, 'r', encoding='utf-8') as f:
-                out = f.read()
-            testcases.append({
-                "id": base_name,
-                "input": inp,
-                "expected_output": out
-            })
-            
-    return testcases
-
-
 @submissions_bp.route("/submissions", methods=["POST"])
 def create_submission():
     data = request.get_json(silent=True)
@@ -66,10 +35,10 @@ def create_submission():
     if len(source_code) > 100000:
         return jsonify({"error": "Source code is too large"}), 413
 
-    if language != "cpp20":
-        return jsonify({"error": "Currently only cpp20 is supported"}), 400
+    if language not in ("cpp", "cpp20"):
+        return jsonify({"error": "Currently only C++ is supported"}), 400
 
-    # Load problem limits from DB
+    # 1. Баазаас бодлогын мэдээлэл болон subtask-уудыг ачаалах
     with get_connection() as conn:
         problem = conn.execute("""
             SELECT id, time_limit, memory_limit
@@ -80,100 +49,136 @@ def create_submission():
         if problem is None:
             return jsonify({"error": "Problem not found"}), 404
 
+        # Subtask-уудыг татах
+        subtasks_rows = conn.execute("""
+            SELECT id, name, points
+            FROM subtasks
+            WHERE problem_id = ?
+        """, (problem_id,)).fetchall()
+
+        if not subtasks_rows:
+            return jsonify({"error": "No subtasks found for this problem"}), 500
+
+        subtasks_list = []
+        total_max_score = 0
+
+        for st in subtasks_rows:
+            st_id = st["id"]
+            st_name = st["name"]
+            st_points = st["points"]
+            total_max_score += st_points
+
+            # Subtask тус бүрийн тестүүдийг татах
+            tc_rows = conn.execute("""
+                SELECT input, expected_output
+                FROM testcases
+                WHERE subtask_id = ?
+            """, (st_id,)).fetchall()
+
+            testcases_for_st = [
+                {
+                    "input": tc["input"],
+                    "output": tc["expected_output"]
+                }
+                for tc in tc_rows
+            ]
+
+            subtasks_list.append({
+                "subtask_id": st_id,
+                "name": st_name,
+                "points": st_points,
+                "testcases": testcases_for_st
+            })
+
+        # Эхлээд submission хүснэгтэд Pending төлөвөөр бүртгэх
         cursor = conn.execute("""
             INSERT INTO submissions (
-                user_id, problem_id, source_code, language, status
+                user_id, problem_id, source_code, language, status, total_score, max_score
             )
-            VALUES (?, ?, ?, ?, ?)
-        """, (DEFAULT_USER_ID, problem_id, source_code, language, "Pending"))
-
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (DEFAULT_USER_ID, problem_id, source_code, language, "Pending", 0, total_max_score))
+        
         submission_id = cursor.lastrowid
+        conn.commit()
 
-    # Файлаас тестүүдийг ачаалж байна
-    testcase_files = load_testcases_from_files(problem_id)
-
-    if not testcase_files:
-        return jsonify({"error": "No testcase files found for this problem"}), 500
-
-    testcases_for_judge = [
-        {
-            "input": tc["input"],
-            "output": tc["expected_output"]
-        }
-        for tc in testcase_files
-    ]
-
-    time_limit = max(0.1, problem["time_limit"] / 1000)
-
-    # Judge execution
+    # 2. Judge моторыг ажиллуулах (Subtask бүтэцтэйгээр)
     try:
         judge_result = judge_submission(
             source_code=source_code,
-            testcases=testcases_for_judge,
-            time_limit=time_limit,
+            subtasks=subtasks_list,
+            time_limit=problem["time_limit"],
             memory_limit_mb=problem["memory_limit"]
         )
 
         if not isinstance(judge_result, dict):
             raise ValueError("Invalid judge result")
 
-    except Exception:
+    except Exception as e:
         judge_result = {
             "status": "RE",
-            "message": "Internal judging error",
-            "results": []
+            "message": f"Internal judging error: {str(e)}",
+            "total_score": 0,
+            "max_score": total_max_score,
+            "total_execution_time": 0.0,
+            "memory_used": 0.0,
+            "subtask_results": []
         }
 
     final_status = judge_result.get("status", "RE")
+    total_score = judge_result.get("total_score", 0)
+    max_score = judge_result.get("max_score", total_max_score)
+    total_execution_time = judge_result.get("total_execution_time", 0.0)
+    peak_memory_used = judge_result.get("memory_used", 0.0)
+    subtask_results = judge_result.get("subtask_results", [])
+    message = judge_result.get("message", "")
 
-    valid_results = []
-    total_execution_time = 0.0
-    peak_memory_used = 0.0
-
-    for result in judge_result.get("results", []):
-        try:
-            testcase_number = int(result["testcase"])
-            execution_time = float(result.get("time", 0))
-            memory_used = float(result.get("memory_used", 0))
-            testcase_status = result["status"]
-
-            if not 1 <= testcase_number <= len(testcase_files):
-                continue
-
-            tc_id = testcase_files[testcase_number - 1]["id"]
-
-            valid_results.append({
-                "testcase_id": str(tc_id),
-                "status": testcase_status,
-                "execution_time": execution_time,
-                "memory_used": memory_used
-            })
-
-            total_execution_time += execution_time
-            peak_memory_used = max(peak_memory_used, memory_used)
-
-        except (KeyError, TypeError, ValueError):
-            continue
-
+    # 3. Үр дүнг базад хадгалах
     with get_connection() as conn:
+        # Submission толгой хэсгийг шинэчлэх
         conn.execute("""
             UPDATE submissions
-            SET status = ?, execution_time = ?, memory_used = ?
+            SET status = ?, total_score = ?, max_score = ?, execution_time = ?, memory_used = ?, message = ?, results = ?
             WHERE id = ? AND user_id = ?
-        """, (final_status, total_execution_time, peak_memory_used, submission_id, DEFAULT_USER_ID))
+        """, (
+            final_status,
+            total_score,
+            max_score,
+            total_execution_time,
+            peak_memory_used,
+            message,
+            str(subtask_results),
+            submission_id,
+            DEFAULT_USER_ID
+        ))
+
+        # Subtask бүрийн үр дүнг submission_subtasks хүснэгт рүү бичих
+        for st_res in subtask_results:
+            conn.execute("""
+                INSERT INTO submission_subtasks (
+                    submission_id, subtask_id, status, earned_points
+                )
+                VALUES (?, ?, ?, ?)
+            """, (
+                submission_id,
+                st_res["subtask_id"],
+                st_res["status"],
+                st_res["earned_points"]
+            ))
+
+        conn.commit()
 
     return jsonify({
-        "message": "Submission judged successfully",
+        "message": "Submission judged successfully with Subtasks",
         "submission": {
             "id": submission_id,
             "problem_id": problem_id,
             "language": language,
             "status": final_status,
+            "total_score": total_score,
+            "max_score": max_score,
             "execution_time": round(total_execution_time, 6),
             "memory_used": round(peak_memory_used, 3),
-            "total_testcases": len(testcase_files),
-            "passed_testcases": sum(1 for r in valid_results if r["status"] == "AC"),
-            "result": judge_result
+            "subtask_results": subtask_results
         }
     }), 201
 
@@ -182,7 +187,7 @@ def create_submission():
 def get_submissions():
     with get_connection() as conn:
         rows = conn.execute("""
-            SELECT id, problem_id, language, status, execution_time, memory_used, submitted_at
+            SELECT id, problem_id, language, status, total_score, max_score, execution_time, memory_used, submitted_at
             FROM submissions
             WHERE user_id = ?
             ORDER BY id DESC
