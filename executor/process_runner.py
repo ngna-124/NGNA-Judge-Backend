@@ -163,14 +163,12 @@ def run_program(
 
         def monitor_memory():
             while not stop_monitor.is_set():
-
                 if process.poll() is not None:
                     break
 
                 memory_bytes = get_memory_bytes(process, process_handle)
 
                 if memory_bytes is not None:
-
                     peak_memory[0] = max(
                         peak_memory[0],
                         memory_bytes
@@ -247,10 +245,12 @@ def run_program(
         }
 
     except Exception as error:
-
         if process is not None and process.poll() is None:
-            process.kill()
-            process.communicate()
+            try:
+                process.kill()
+                process.communicate()
+            except OSError:
+                pass
 
         return {
             "status": "RE",
