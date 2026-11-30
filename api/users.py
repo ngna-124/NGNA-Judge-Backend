@@ -1,4 +1,3 @@
-
 import os
 import sqlite3
 import jwt
@@ -27,7 +26,6 @@ JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
 
 @users_bp.route("/register", methods=["POST"])
 def register():
-
     data = request.get_json(silent=True) or {}
 
     username = data.get("username", "").strip()
@@ -35,32 +33,27 @@ def register():
     password = data.get("password", "")
 
     if not username or not email or not password:
-        return jsonify({
-            "error": "All fields are required"
-        }), 400
+        return jsonify({"error": "All fields are required"}), 400
 
     if len(username) < 3:
-        return jsonify({
-            "error": "Username must be at least 3 characters"
-        }), 400
+        return jsonify({"error": "Username must be at least 3 characters"}), 400
 
     if len(password) < 8:
-        return jsonify({
-            "error": "Password must be at least 8 characters"
-        }), 400
+        return jsonify({"error": "Password must be at least 8 characters"}), 400
 
     password_hash = generate_password_hash(password)
 
     try:
         with get_connection() as conn:
-
-            cursor = conn.execute("""
+            cursor = conn.cursor() if hasattr(conn, "cursor") else conn
+            cursor.execute("""
                 INSERT INTO users
                 (username, email, password_hash)
                 VALUES (?, ?, ?)
             """, (username, email, password_hash))
-
             user_id = cursor.lastrowid
+            if hasattr(conn, "commit"):
+                conn.commit()
 
         return jsonify({
             "message": "Registration successful",
@@ -72,10 +65,7 @@ def register():
         }), 201
 
     except sqlite3.IntegrityError:
-
-        return jsonify({
-            "error": "Username or email already exists"
-        }), 409
+        return jsonify({"error": "Username or email already exists"}), 409
 
 
 # =========================
@@ -84,11 +74,8 @@ def register():
 
 @users_bp.route("/login", methods=["POST"])
 def login():
-
     if not JWT_SECRET_KEY:
-        return jsonify({
-            "error": "JWT secret is not configured"
-        }), 500
+        return jsonify({"error": "JWT secret is not configured"}), 500
 
     data = request.get_json(silent=True) or {}
 
@@ -96,25 +83,17 @@ def login():
     password = data.get("password", "")
 
     if not identifier or not password:
-        return jsonify({
-            "error": "Username/email and password are required"
-        }), 400
+        return jsonify({"error": "Username/email and password are required"}), 400
 
     with get_connection() as conn:
-
         user = conn.execute("""
-            SELECT id, username, email, password_hash
+            id, username, email, password_hash
             FROM users
             WHERE username = ? OR email = ?
         """, (identifier, identifier.lower())).fetchone()
 
-    if user is None or not check_password_hash(
-        user["password_hash"],
-        password
-    ):
-        return jsonify({
-            "error": "Invalid username/email or password"
-        }), 401
+    if user is None or not check_password_hash(user["password_hash"], password):
+        return jsonify({"error": "Invalid username/email or password"}), 401
 
     now = datetime.now(timezone.utc)
 
@@ -125,11 +104,7 @@ def login():
         "exp": now + timedelta(hours=24)
     }
 
-    token = jwt.encode(
-        payload,
-        JWT_SECRET_KEY,
-        algorithm="HS256"
-    )
+    token = jwt.encode(payload, JWT_SECRET_KEY, algorithm="HS256")
 
     return jsonify({
         "message": "Login successful",
@@ -142,3 +117,27 @@ def login():
             "email": user["email"]
         }
     }), 200
+
+
+# =========================
+# GET USERS / LEADERBOARD API
+# =========================
+
+@users_bp.route("/users", methods=["GET"])
+def get_users_leaderboard():
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT u.id, u.username, 
+                   COALESCE(SUM(best_scores.max_score_per_problem), 0) AS score
+            FROM users u
+            LEFT JOIN (
+                SELECT user_id, problem_id, MAX(total_score) AS max_score_per_problem
+                FROM submissions
+                GROUP BY user_id, problem_id
+            ) best_scores ON u.id = best_scores.user_id
+            GROUP BY u.id, u.username
+            ORDER BY score DESC
+        """).fetchall()
+
+    users = [dict(row) for row in rows]
+    return jsonify(users), 200
