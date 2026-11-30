@@ -2,6 +2,7 @@ import sqlite3
 import json
 from pathlib import Path
 from contextlib import contextmanager
+from flask import g
 from werkzeug.security import generate_password_hash
 
 DB_PATH = Path(__file__).parent / "judge.db"
@@ -16,6 +17,18 @@ def get_connection():
     finally:
         conn.close()
 
+def get_db():
+    """Flask request бүрт өгөгдлийн сангийн холболтыг удирдах"""
+    if 'db' not in g:
+        g.db = sqlite3.connect(DB_PATH)
+        g.db.row_factory = sqlite3.Row
+    return g.db
+
+def close_db(e=None):
+    db = g.pop('db', None)
+    if db is not None:
+        db.close()
+
 def init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     
@@ -28,7 +41,7 @@ def init_db():
     with get_connection() as conn:
         cursor = conn.cursor()
         
-        # 1. Users хүснэгт (username, email, password_hash бүгд орсон)
+        # 1. Users хүснэгт
         cursor.execute("""
             CREATE TABLE users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,18 +74,29 @@ def init_db():
             )
         """)
         
-        # 3. Testcases хүснэгт
+        # 3. Subtasks хүснэгт (Шинээр нэмэгдсэн)
         cursor.execute("""
-            CREATE TABLE testcases (
+            CREATE TABLE subtasks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 problem_id INTEGER,
-                input TEXT NOT NULL,
-                expected_output TEXT NOT NULL,
+                name TEXT,
+                points INTEGER NOT NULL,
                 FOREIGN KEY (problem_id) REFERENCES problems(id)
             )
         """)
+
+        # 4. Testcases хүснэгт (subtask_id-тай холбогдсон)
+        cursor.execute("""
+            CREATE TABLE testcases (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subtask_id INTEGER,
+                input TEXT NOT NULL,
+                expected_output TEXT NOT NULL,
+                FOREIGN KEY (subtask_id) REFERENCES subtasks(id)
+            )
+        """)
         
-        # 4. Submissions хүснэгт
+        # 5. Submissions хүснэгт (Нийт оноо болон max_score дэмждэг болсон)
         cursor.execute("""
             CREATE TABLE submissions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,8 +105,8 @@ def init_db():
                 source_code TEXT NOT NULL,
                 language TEXT NOT NULL,
                 status TEXT,
-                passed_testcases INTEGER,
-                total_testcases INTEGER,
+                total_score INTEGER DEFAULT 0,
+                max_score INTEGER DEFAULT 0,
                 execution_time REAL,
                 memory_used REAL,
                 message TEXT,
@@ -93,21 +117,20 @@ def init_db():
             )
         """)
         
-        # 5. Submission Results хүснэгт
+        # 6. Submission Subtasks хүснэгт (Subtask тус бүрийн үр дүн хадгалах)
         cursor.execute("""
-            CREATE TABLE submission_results (
+            CREATE TABLE submission_subtasks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 submission_id INTEGER,
-                testcase_id INTEGER,
+                subtask_id INTEGER,
                 status TEXT,
-                execution_time REAL,
-                memory_used REAL,
+                earned_points INTEGER,
                 FOREIGN KEY (submission_id) REFERENCES submissions(id),
-                FOREIGN KEY (testcase_id) REFERENCES testcases(id)
+                FOREIGN KEY (subtask_id) REFERENCES subtasks(id)
             )
         """)
         
-        # JSON файлаас бодлогуудыг унших
+        # JSON файлаас бодлого, subtask болон тестүүдийг уншиж оруулах
         if JSON_PATH.exists():
             with open(JSON_PATH, "r", encoding="utf-8") as f:
                 problems_data = json.load(f)
@@ -123,18 +146,49 @@ def init_db():
                         p["description"],
                         p.get("input_description"),
                         p.get("output_description"),
-                        p.get("time_limit", 1000.0),
+                        p.get("time_limit", 2.0),
                         p.get("memory_limit", 256)
                     ))
                     
-                    for tc in p.get("testcases", []):
+                    # Subtasks болон testcases оруулах
+                    subtasks = p.get("subtasks", [])
+                    if subtasks:
+                        for st in subtasks:
+                            cursor.execute("""
+                                INSERT INTO subtasks (problem_id, name, points)
+                                VALUES (?, ?, ?)
+                            """, (
+                                p["id"],
+                                st.get("name", f"Subtask"),
+                                st.get("points", 10)
+                            ))
+                            subtask_id = cursor.lastrowid
+                            
+                            for tc in st.get("testcases", []):
+                                cursor.execute("""
+                                    INSERT INTO testcases (subtask_id, input, expected_output)
+                                    VALUES (?, ?, ?)
+                                """, (
+                                    subtask_id,
+                                    tc["input"],
+                                    tc["expected_output"]
+                                ))
+                    else:
+                        # Хэрэв JSON дээр subtask байхгүй бол хуучин testcase-уудыг нэг default subtask-т оруулах
                         cursor.execute("""
-                            INSERT INTO testcases (problem_id, input, expected_output)
+                            INSERT INTO subtasks (problem_id, name, points)
                             VALUES (?, ?, ?)
-                        """, (
-                            p["id"],
-                            tc["input"],
-                            tc["expected_output"]
-                        ))
+                        """, (p["id"], "Default Subtask", 100))
+                        subtask_id = cursor.lastrowid
+                        
+                        for tc in p.get("testcases", []):
+                            cursor.execute("""
+                                INSERT INTO testcases (subtask_id, input, expected_output)
+                                VALUES (?, ?, ?)
+                            """, (
+                                subtask_id,
+                                tc["input"],
+                                tc["expected_output"]
+                            ))
             
         conn.commit()
