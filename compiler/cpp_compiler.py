@@ -3,6 +3,7 @@ import sys
 import subprocess
 from pathlib import Path
 
+# Windows дээр локал тест хийхэд зориулсан MSYS2 зам (Render/Linux дээр автоматаар алгасагдана)
 MSYS2_PATHS = [
     r"D:\2018\2018\ucrt64\bin",
     r"D:\2018\2018\usr\bin"
@@ -10,17 +11,17 @@ MSYS2_PATHS = [
 
 def compile_cpp(source_code, work_dir):
     """
-    Compiles C++ source code inside the given working directory.
-    Returns a dict with success status, executable path, or stderr.
+    C++ эх кодыг өгөгдсөн ажлын хавтсанд (work_dir) файл болгон бичиж хөрвүүлнэ.
+    Амжилттай бол гүйцэтгэгч файлын замийг, амжилтгүй бол алдааны мессежийг (stderr) буцаана.
     """
     work_dir = Path(work_dir)
     source_file = work_dir / "solution.cpp"
     
-    # Determine executable extension based on OS
+    # Үйлдлийн системээс хамаарч файлын өргөтгөлийг тодорхойлох
     exe_ext = ".exe" if sys.platform == "win32" else ""
     executable_file = work_dir / f"solution{exe_ext}"
 
-    # Write source code to file
+    # Кодыг файлд бичих
     try:
         source_file.write_text(source_code, encoding="utf-8")
     except Exception as e:
@@ -29,18 +30,20 @@ def compile_cpp(source_code, work_dir):
             "stderr": f"Failed to write source file: {str(e)}"
         }
 
+    # Орчны хувьсагчийг бэлтгэх (Windows дээр g++ олох зорилгоор)
     env = os.environ.copy()
     if sys.platform == "win32":
-        env["PATH"] = os.pathsep.join(MSYS2_PATHS) + os.pathsep + env.get("PATH", "")
+        existing_path = env.get("PATH", "")
+        env["PATH"] = os.pathsep.join(MSYS2_PATHS) + os.pathsep + existing_path
 
-    # Compile command
+    # Хөрвүүлэх команд (-std=c++20 стандартыг дэмжихээр тохируулав)
     cmd = [
         "g++",
         str(source_file),
         "-o",
         str(executable_file),
         "-O2",
-        "-std=c++17"
+        "-std=c++20"
     ]
 
     try:
@@ -51,19 +54,23 @@ def compile_cpp(source_code, work_dir):
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=10
+            timeout=15,
+            env=env
         )
 
+        # Хөрвүүлэлтийн явцад алдаа гарсан эсэхийг шалгах
         if result.returncode != 0:
+            error_output = result.stderr.strip()
             return {
                 "success": False,
-                "stderr": result.stderr
+                "stderr": error_output if error_output else "Unknown compilation error occurred."
             }
 
+        # Файл үүссэн эсэхийг баталгаажуулах
         if not executable_file.is_file():
             return {
                 "success": False,
-                "stderr": "Compilation completed but executable was not generated."
+                "stderr": "Compilation completed but executable file was not generated."
             }
 
         return {
@@ -74,10 +81,10 @@ def compile_cpp(source_code, work_dir):
     except subprocess.TimeoutExpired:
         return {
             "success": False,
-            "stderr": "Compilation timed out."
+            "stderr": "Compilation timed out (exceeded 15 seconds)."
         }
     except Exception as e:
         return {
             "success": False,
-            "stderr": f"Compilation error: {str(e)}"
+            "stderr": f"Compilation execution error: {str(e)}"
         }
