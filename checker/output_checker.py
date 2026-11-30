@@ -1,41 +1,34 @@
-
-def normalize_output(output):
-    """
-    Output-ийн илүүдэл whitespace-ийг цэгцлэх.
-    Мөр хоорондын болон төгсгөлийн зайг үл тооцно.
-    """
-    if output is None:
-        return ""
-
-    return " ".join(output.split())
-
-
 def check_output(actual_output, expected_output):
     """
-    Оролцогчийн output-ийг expected output-той харьцуулна.
-    Whitespace-ийг үл тооцож, бусад тэмдэгтийг яг харьцуулна.
+    Compares the program's output with the expected testcase output.
+    Trims trailing whitespaces and normalizes line endings.
     """
-
-    if actual_output is None:
+    if not isinstance(actual_output, str):
         actual_output = ""
-
-    if expected_output is None:
+    if not isinstance(expected_output, str):
         expected_output = ""
 
-    actual = normalize_output(actual_output)
-    expected = normalize_output(expected_output)
+    # Normalize line endings (CRLF -> LF) and strip trailing spaces per line
+    actual_lines = [line.rstrip() for line in actual_output.replace("\r\n", "\n").strip().split("\n")]
+    expected_lines = [line.rstrip() for line in expected_output.replace("\r\n", "\n").strip().split("\n")]
 
-    if actual == expected:
+    # Remove trailing empty lines if any
+    while actual_lines and actual_lines[-1] == "":
+        actual_lines.pop()
+    while expected_lines and expected_lines[-1] == "":
+        expected_lines.pop()
+
+    is_accepted = (actual_lines == expected_lines)
+
+    if is_accepted:
         return {
             "accepted": True,
-            "status": "AC",
-            "message": "Correct answer"
+            "status": "AC"
         }
-
-    return {
-        "accepted": False,
-        "status": "WA",
-        "message": "Wrong answer",
-        "expected": expected[:1000],
-        "actual": actual[:1000]
-    }
+    else:
+        return {
+            "accepted": False,
+            "status": "WA",
+            "expected": expected_output.strip(),
+            "actual": actual_output.strip()
+        }
