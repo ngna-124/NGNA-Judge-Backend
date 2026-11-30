@@ -1,13 +1,13 @@
 import os
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, g
+from middleware.auth import token_required
 from database.db import get_connection
 from engine.judge import judge_submission
 
 submissions_bp = Blueprint("submissions", __name__)
 
-DEFAULT_USER_ID = 1
-
 @submissions_bp.route("/submissions", methods=["POST"])
+@token_required
 def create_submission():
     data = request.get_json(silent=True)
 
@@ -17,6 +17,7 @@ def create_submission():
     problem_id = data.get("problem_id")
     source_code = data.get("source_code")
     language = data.get("language", "cpp20")
+    user_id = g.current_user["id"]  # Token-оос хэрэглэгчийн ID-г авах
 
     if problem_id is None:
         return jsonify({"error": "problem_id is required"}), 400
@@ -96,7 +97,7 @@ def create_submission():
                 user_id, problem_id, source_code, language, status, total_score, max_score
             )
             VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, (DEFAULT_USER_ID, problem_id, source_code, language, "Pending", 0, total_max_score))
+        """, (user_id, problem_id, source_code, language, "Pending", 0, total_max_score))
         
         submission_id = cursor.lastrowid
         conn.commit()
@@ -134,7 +135,6 @@ def create_submission():
 
     # 3. Үр дүнг базад хадгалах
     with get_connection() as conn:
-        # Submission толгой хэсгийг шинэчлэх
         conn.execute("""
             UPDATE submissions
             SET status = ?, total_score = ?, max_score = ?, execution_time = ?, memory_used = ?, message = ?, results = ?
@@ -148,7 +148,7 @@ def create_submission():
             message,
             str(subtask_results),
             submission_id,
-            DEFAULT_USER_ID
+            user_id
         ))
 
         # Subtask бүрийн үр дүнг submission_subtasks хүснэгт рүү бичих
@@ -184,7 +184,9 @@ def create_submission():
 
 
 @submissions_bp.route("/submissions", methods=["GET"])
+@token_required
 def get_submissions():
+    user_id = g.current_user["id"]
     with get_connection() as conn:
         rows = conn.execute("""
             SELECT id, problem_id, language, status, total_score, max_score, execution_time, memory_used, submitted_at
@@ -192,7 +194,7 @@ def get_submissions():
             WHERE user_id = ?
             ORDER BY id DESC
             LIMIT 50
-        """, (DEFAULT_USER_ID,)).fetchall()
+        """, (user_id,)).fetchall()
 
     submissions = [dict(row) for row in rows]
     return jsonify({"submissions": submissions, "count": len(submissions)}), 200
