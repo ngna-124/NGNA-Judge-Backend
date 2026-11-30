@@ -15,14 +15,6 @@ def judge_submission(
 ):
     """
     Compile -> Execute -> Check
-
-    Testcase format:
-    [
-        {
-            "input": "10 20\n",
-            "output": "30\n"
-        }
-    ]
     """
 
     # 1. Validate source code
