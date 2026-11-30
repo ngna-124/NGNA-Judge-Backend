@@ -39,7 +39,7 @@ def create_submission():
     if language not in ("cpp", "cpp20"):
         return jsonify({"error": "Currently only C++ is supported"}), 400
 
-    # 1. Баазаас бодлогын мэдээлэл болон subtask-уудыг ачаалах
+    # 1. Баазаас бодлогын мэдээлэл болон тест кэйсүүдийг ачаалах
     with get_connection() as conn:
         problem = conn.execute("""
             SELECT id, time_limit, memory_limit
@@ -50,46 +50,35 @@ def create_submission():
         if problem is None:
             return jsonify({"error": "Problem not found"}), 404
 
-        # Subtask-уудыг татах
-        subtasks_rows = conn.execute("""
-            SELECT id, name, points
-            FROM subtasks
+        # seed_testcases.py-тэй нийцүүлэн problem_id-аар тестүүдийг татах (input_data баганыг ашиглана)
+        tc_rows = conn.execute("""
+            SELECT input_data, expected_output
+            FROM testcases
             WHERE problem_id = ?
         """, (problem_id,)).fetchall()
 
-        if not subtasks_rows:
-            return jsonify({"error": "No subtasks found for this problem"}), 500
+        if not tc_rows:
+            return jsonify({"error": "No testcases found for this problem"}), 500
 
-        subtasks_list = []
-        total_max_score = 0
+        # Бүх тестүүдийг judge руу явуулах subtask бүтцэд оруулах
+        testcases_list = [
+            {
+                "input": tc["input_data"],
+                "output": tc["expected_output"]
+            }
+            for tc in tc_rows
+        ]
 
-        for st in subtasks_rows:
-            st_id = st["id"]
-            st_name = st["name"]
-            st_points = st["points"]
-            total_max_score += st_points
-
-            # Subtask тус бүрийн тестүүдийг татах
-            tc_rows = conn.execute("""
-                SELECT input, expected_output
-                FROM testcases
-                WHERE subtask_id = ?
-            """, (st_id,)).fetchall()
-
-            testcases_for_st = [
-                {
-                    "input": tc["input"],
-                    "output": tc["expected_output"]
-                }
-                for tc in tc_rows
-            ]
-
-            subtasks_list.append({
-                "subtask_id": st_id,
-                "name": st_name,
-                "points": st_points,
-                "testcases": testcases_for_st
-            })
+        # Ерөнхий 1 subtask болгож багцлах (эсвэл бүх тестийг шалгах байдлаар)
+        subtasks_list = [
+            {
+                "subtask_id": 1,
+                "name": "All Tests",
+                "points": 100,
+                "testcases": testcases_list
+            }
+        ]
+        total_max_score = 100
 
         # Эхлээд submission хүснэгтэд Pending төлөвөөр бүртгэх
         cursor = conn.execute("""
@@ -102,7 +91,7 @@ def create_submission():
         submission_id = cursor.lastrowid
         conn.commit()
 
-    # 2. Judge моторыг ажиллуулах (Subtask бүтэцтэйгээр)
+    # 2. Judge моторыг ажиллуулах
     try:
         judge_result = judge_submission(
             source_code=source_code,
@@ -151,7 +140,7 @@ def create_submission():
             user_id
         ))
 
-        # Subtask бүрийн үр дүнг submission_subtasks хүснэгт рүү бичих
+        # Subtask үр дүнг submission_subtasks хүснэгт рүү бичих
         for st_res in subtask_results:
             conn.execute("""
                 INSERT INTO submission_subtasks (
@@ -168,7 +157,7 @@ def create_submission():
         conn.commit()
 
     return jsonify({
-        "message": "Submission judged successfully with Subtasks",
+        "message": "Submission judged successfully with Testcases",
         "submission": {
             "id": submission_id,
             "problem_id": problem_id,
