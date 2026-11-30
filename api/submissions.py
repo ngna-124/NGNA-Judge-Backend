@@ -50,9 +50,9 @@ def create_submission():
         if problem is None:
             return jsonify({"error": "Problem not found"}), 404
 
-        # seed_testcases.py-тэй нийцүүлэн problem_id-аар тестүүдийг татах (input_data баганыг ашиглана)
+        # seed_testcases.py-тэй нийцүүлэн 'input' баганаар тестүүдийг татах
         tc_rows = conn.execute("""
-            SELECT input_data, expected_output
+            SELECT input, expected_output
             FROM testcases
             WHERE problem_id = ?
         """, (problem_id,)).fetchall()
@@ -63,13 +63,13 @@ def create_submission():
         # Бүх тестүүдийг judge руу явуулах subtask бүтцэд оруулах
         testcases_list = [
             {
-                "input": tc["input_data"],
+                "input": tc["input"],
                 "output": tc["expected_output"]
             }
             for tc in tc_rows
         ]
 
-        # Ерөнхий 1 subtask болгож багцлах (эсвэл бүх тестийг шалгах байдлаар)
+        # Ерөнхий 1 subtask болгож багцлах
         subtasks_list = [
             {
                 "subtask_id": 1,
