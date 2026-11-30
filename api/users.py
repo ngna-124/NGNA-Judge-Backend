@@ -86,8 +86,9 @@ def login():
         return jsonify({"error": "Username/email and password are required"}), 400
 
     with get_connection() as conn:
+        # Энд SELECT түлхүүр үг дутуу байсныг нэмж заслав
         user = conn.execute("""
-            id, username, email, password_hash
+            SELECT id, username, email, password_hash, score, role
             FROM users
             WHERE username = ? OR email = ?
         """, (identifier, identifier.lower())).fetchone()
@@ -114,7 +115,9 @@ def login():
         "user": {
             "id": user["id"],
             "username": user["username"],
-            "email": user["email"]
+            "email": user["email"],
+            "score": user.get("score", 0),
+            "role": user.get("role", "user")
         }
     }), 200
 
