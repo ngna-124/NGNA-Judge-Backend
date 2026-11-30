@@ -1,22 +1,45 @@
+import os
 from flask import Blueprint, request, jsonify
-
 from database.db import get_connection
 from engine.judge import judge_submission
 
 submissions_bp = Blueprint("submissions", __name__)
 
-# Зочин хэрэглэгчийн ID (Өгөгдлийн санд байгаа хэрэглэгчийн ID)
 DEFAULT_USER_ID = 1
 
+def load_testcases_from_files(problem_id):
+    """Фолдер дотроос .in болон .out файлуудыг уншиж testcases массив үүсгэх"""
+    testcases = []
+    test_dir = os.path.join("testcases", str(problem_id))
+    
+    if not os.path.exists(test_dir):
+        return []
+    
+    in_files = sorted([f for f in os.listdir(test_dir) if f.endswith('.in')])
+    
+    for in_file in in_files:
+        base_name = os.path.splitext(in_file)[0]
+        out_file = f"{base_name}.out"
+        
+        in_path = os.path.join(test_dir, in_file)
+        out_path = os.path.join(test_dir, out_file)
+        
+        if os.path.exists(out_path):
+            with open(in_path, 'r', encoding='utf-8') as f:
+                inp = f.read()
+            with open(out_path, 'r', encoding='utf-8') as f:
+                out = f.read()
+            testcases.append({
+                "id": base_name,
+                "input": inp,
+                "expected_output": out
+            })
+            
+    return testcases
 
-# -----------------------------------------
-# POST /submissions
-# Submit and judge source code
-# -----------------------------------------
 
 @submissions_bp.route("/submissions", methods=["POST"])
 def create_submission():
-
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
@@ -44,13 +67,10 @@ def create_submission():
         return jsonify({"error": "Source code is too large"}), 413
 
     if language != "cpp20":
-        return jsonify({
-            "error": "Currently only cpp20 is supported"
-        }), 400
+        return jsonify({"error": "Currently only cpp20 is supported"}), 400
 
-    # Load problem and testcases
+    # Load problem limits from DB
     with get_connection() as conn:
-
         problem = conn.execute("""
             SELECT id, time_limit, memory_limit
             FROM problems
@@ -60,55 +80,36 @@ def create_submission():
         if problem is None:
             return jsonify({"error": "Problem not found"}), 404
 
-        testcase_rows = conn.execute("""
-            SELECT id, input, expected_output
-            FROM testcases
-            WHERE problem_id = ?
-            ORDER BY id ASC
-        """, (problem_id,)).fetchall()
-
-        if not testcase_rows:
-            return jsonify({
-                "error": "No testcases configured for this problem"
-            }), 500
-
         cursor = conn.execute("""
             INSERT INTO submissions (
-                user_id,
-                problem_id,
-                source_code,
-                language,
-                status
+                user_id, problem_id, source_code, language, status
             )
             VALUES (?, ?, ?, ?, ?)
-        """, (
-            DEFAULT_USER_ID,
-            problem_id,
-            source_code,
-            language,
-            "Pending"
-        ))
+        """, (DEFAULT_USER_ID, problem_id, source_code, language, "Pending"))
 
         submission_id = cursor.lastrowid
 
-    # Prepare testcases
-    testcases = [
+    # Файлаас тестүүдийг ачаалж байна
+    testcase_files = load_testcases_from_files(problem_id)
+
+    if not testcase_files:
+        return jsonify({"error": "No testcase files found for this problem"}), 500
+
+    testcases_for_judge = [
         {
-            "input": row["input"],
-            "output": row["expected_output"]
+            "input": tc["input"],
+            "output": tc["expected_output"]
         }
-        for row in testcase_rows
+        for tc in testcase_files
     ]
 
-    # Convert milliseconds to seconds
     time_limit = max(0.1, problem["time_limit"] / 1000)
 
-    # Judge submission
+    # Judge execution
     try:
-
         judge_result = judge_submission(
             source_code=source_code,
-            testcases=testcases,
+            testcases=testcases_for_judge,
             time_limit=time_limit,
             memory_limit_mb=problem["memory_limit"]
         )
@@ -125,83 +126,41 @@ def create_submission():
 
     final_status = judge_result.get("status", "RE")
 
-    # Validate testcase results
     valid_results = []
     total_execution_time = 0.0
     peak_memory_used = 0.0
 
     for result in judge_result.get("results", []):
-
         try:
             testcase_number = int(result["testcase"])
             execution_time = float(result.get("time", 0))
             memory_used = float(result.get("memory_used", 0))
             testcase_status = result["status"]
 
-            if not 1 <= testcase_number <= len(testcase_rows):
+            if not 1 <= testcase_number <= len(testcase_files):
                 continue
 
-            if execution_time < 0 or memory_used < 0:
-                continue
-
-            if testcase_status not in (
-                "AC", "WA", "TLE", "MLE", "RE"
-            ):
-                continue
-
-            testcase_id = testcase_rows[testcase_number - 1]["id"]
+            tc_id = testcase_files[testcase_number - 1]["id"]
 
             valid_results.append({
-                "testcase_id": testcase_id,
+                "testcase_id": str(tc_id),
                 "status": testcase_status,
                 "execution_time": execution_time,
                 "memory_used": memory_used
             })
 
             total_execution_time += execution_time
-            peak_memory_used = max(
-                peak_memory_used,
-                memory_used
-            )
+            peak_memory_used = max(peak_memory_used, memory_used)
 
         except (KeyError, TypeError, ValueError):
             continue
 
-    # Save final submission and testcase results
     with get_connection() as conn:
-
         conn.execute("""
             UPDATE submissions
-            SET status = ?,
-                execution_time = ?,
-                memory_used = ?
+            SET status = ?, execution_time = ?, memory_used = ?
             WHERE id = ? AND user_id = ?
-        """, (
-            final_status,
-            total_execution_time,
-            peak_memory_used,
-            submission_id,
-            DEFAULT_USER_ID
-        ))
-
-        for result in valid_results:
-
-            conn.execute("""
-                INSERT INTO submission_results (
-                    submission_id,
-                    testcase_id,
-                    status,
-                    execution_time,
-                    memory_used
-                )
-                VALUES (?, ?, ?, ?, ?)
-            """, (
-                submission_id,
-                result["testcase_id"],
-                result["status"],
-                result["execution_time"],
-                result["memory_used"]
-            ))
+        """, (final_status, total_execution_time, peak_memory_used, submission_id, DEFAULT_USER_ID))
 
     return jsonify({
         "message": "Submission judged successfully",
@@ -212,133 +171,23 @@ def create_submission():
             "status": final_status,
             "execution_time": round(total_execution_time, 6),
             "memory_used": round(peak_memory_used, 3),
-            "total_testcases": len(testcase_rows),
-            "passed_testcases": sum(
-                1 for r in valid_results
-                if r["status"] == "AC"
-            ),
+            "total_testcases": len(testcase_files),
+            "passed_testcases": sum(1 for r in valid_results if r["status"] == "AC"),
             "result": judge_result
         }
     }), 201
 
 
-# -----------------------------------------
-# GET /submissions
-# Get submissions
-# -----------------------------------------
-
 @submissions_bp.route("/submissions", methods=["GET"])
 def get_submissions():
-
     with get_connection() as conn:
-
         rows = conn.execute("""
-            SELECT
-                id,
-                problem_id,
-                language,
-                status,
-                execution_time,
-                memory_used,
-                submitted_at
+            SELECT id, problem_id, language, status, execution_time, memory_used, submitted_at
             FROM submissions
             WHERE user_id = ?
             ORDER BY id DESC
             LIMIT 50
         """, (DEFAULT_USER_ID,)).fetchall()
 
-    submissions = []
-
-    for row in rows:
-
-        submissions.append({
-            "id": row["id"],
-            "problem_id": row["problem_id"],
-            "language": row["language"],
-            "status": row["status"],
-            "execution_time": row["execution_time"],
-            "memory_used": row["memory_used"],
-            "submitted_at": row["submitted_at"]
-        })
-
-    return jsonify({
-        "submissions": submissions,
-        "count": len(submissions)
-    }), 200
-
-
-# -----------------------------------------
-# GET /submissions/<id>
-# Get submission details
-# -----------------------------------------
-
-@submissions_bp.route("/submissions/<int:submission_id>", methods=["GET"])
-def get_submission_detail(submission_id):
-
-    with get_connection() as conn:
-
-        submission = conn.execute("""
-            SELECT
-                id,
-                user_id,
-                problem_id,
-                source_code,
-                language,
-                status,
-                execution_time,
-                memory_used,
-                submitted_at
-            FROM submissions
-            WHERE id = ? AND user_id = ?
-        """, (
-            submission_id,
-            DEFAULT_USER_ID
-        )).fetchone()
-
-        if submission is None:
-            return jsonify({
-                "error": "Submission not found"
-            }), 404
-
-        results = conn.execute("""
-            SELECT
-                sr.id,
-                sr.testcase_id,
-                sr.status,
-                sr.execution_time,
-                sr.memory_used
-            FROM submission_results sr
-            WHERE sr.submission_id = ?
-            ORDER BY sr.id ASC
-        """, (submission_id,)).fetchall()
-
-    testcase_results = []
-
-    for row in results:
-
-        testcase_results.append({
-            "id": row["id"],
-            "testcase_id": row["testcase_id"],
-            "status": row["status"],
-            "execution_time": row["execution_time"],
-            "memory_used": row["memory_used"]
-        })
-
-    return jsonify({
-        "submission": {
-            "id": submission["id"],
-            "problem_id": submission["problem_id"],
-            "source_code": submission["source_code"],
-            "language": submission["language"],
-            "status": submission["status"],
-            "execution_time": submission["execution_time"],
-            "memory_used": submission["memory_used"],
-            "submitted_at": submission["submitted_at"],
-            "results": testcase_results,
-            "total_testcases": len(testcase_results),
-            "passed_testcases": sum(
-                1 for r in testcase_results
-                if r["status"] == "AC"
-            )
-        }
-    }), 200
+    submissions = [dict(row) for row in rows]
+    return jsonify({"submissions": submissions, "count": len(submissions)}), 200
